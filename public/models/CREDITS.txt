@@ -1,0 +1,28 @@
+City model "CCity Building Set 1" by Neberkenezer, CC-BY 4.0.
+https://sketchfab.com/3d-models/ccity-building-set-1-a2d5c7bfcc2148fb8994864c43dfcc97
+Taxi model "Taxi 1" by solid3DDD, CC-BY 4.0.
+https://sketchfab.com/3d-models/taxi-1-5fc4effcf14b4ae4b990e04a83abedb5
+Road model "Street road" by saifurrehman, CC-BY 4.0.
+https://sketchfab.com/3d-models/street-road-a01b47f299b24ac99a1dcd8e2111364b
+Maple tree model "Maple tree" by atrodler, CC-BY 4.0.
+https://sketchfab.com/3d-models/maple-tree-4b27adcf92f644bdabf8ecc6c5bef399
+Sky model "FREE - SkyBox Basic Sky" by Paul, CC-BY 4.0.
+https://sketchfab.com/3d-models/free-skybox-basic-sky-b2a4fd1b92c248abaae31975c9ea79e2
+Driver model "Driver" by akyolefe319, CC-BY 4.0.
+https://sketchfab.com/3d-models/driver-cf7bf4db50ed44dcb246f6c932ab8594
+Pedestrian model "Casual Street Style" by Grauwolf, CC-BY 4.0.
+https://sketchfab.com/3d-models/casual-street-style-2757992b93b74ff991ae52c432c90a15
+Pedestrian model "Casual Walk in Jeans" by restore50, CC-BY 4.0.
+https://sketchfab.com/3d-models/casual-walk-in-jeans-48412bd9805b4f53a5abf46db485797c
+Pedestrian model "Casual Walk with a Dog" by restore50, CC-BY 4.0.
+https://sketchfab.com/3d-models/casual-walk-with-a-dog-051af55f35a1431faeb6992e472433a0
+Pedestrian model "Nathan Animated 003 - Walking 3D Man" by Renderpeople, CC-BY 4.0.
+https://sketchfab.com/3d-models/nathan-animated-003-walking-3d-man-143a2b1ea5eb4385ae90a73657aca3bc
+Pedestrian model "Texting While Walking" by restore50, CC-BY 4.0.
+https://sketchfab.com/3d-models/texting-while-walking-3d165e2d34c444f88f4c619f8895e740
+Realistic models by tevy.dev, CC0 1.0.
+PBR textures and HDRI by Poly Haven (polyhaven.com), CC0 1.0.
+Earlier prototype models by Kenney (kenney.nl), CC0 1.0.
+Menu music "Racing Game Menu" and driving music "Sky Blue Street" by MintoDog, CC0, OpenGameArt.org.
+Engine sound by pauliuw, CC0, OpenGameArt.org.
+Pickup, drop-off, and crash sound effects by n4, CC0, OpenGameArt.org.
