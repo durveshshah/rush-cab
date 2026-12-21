@@ -83,6 +83,10 @@ audio[data-rush-audio] {
   text-align: center;
 }
 
+.mobile-error div {
+  max-width: 28rem;
+}
+
 .mobile-error strong {
   display: block;
   font-size: 28px;
@@ -93,6 +97,7 @@ audio[data-rush-audio] {
   margin: 10px 0 0;
   color: #ddd;
   font-weight: 700;
+  line-height: 1.4;
 }
 
 #hud {

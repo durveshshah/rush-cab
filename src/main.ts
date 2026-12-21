@@ -8,7 +8,7 @@ if (!root) throw new Error('Missing #app')
 
 if (isMobileClient()) {
   root.innerHTML =
-    '<div class="mobile-error"><div><strong>Rush Cab is not available on mobile</strong><p>Open this link on a computer to play.</p></div></div>'
+    '<div class="mobile-error"><div><strong>Rush Cab is not available on mobile</strong><p>The 3D world is rendered with the Three.js WebGL graphics engine, which is supported on desktop computers.</p><p>Open this link on a desktop computer to play.</p></div></div>'
 } else {
   setupMobileLandscape()
   root.innerHTML = '<div class="boot">Loading</div>'
