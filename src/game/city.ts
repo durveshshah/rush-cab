@@ -7,6 +7,7 @@ import {
   CITY_HALF_Z,
   CITY_MODEL,
   CITY_SCALE,
+  PICKUP_RADIUS,
   PLACE_NAMES,
   SPAWN_X,
   SPAWN_Z,
@@ -60,7 +61,16 @@ export type TrafficCar = {
   halfH: number
   offset: number
   avoid: number
+  avoidSide: number
   recover: number
+  yaw: number
+  turn: number
+  turnFromDir: number
+  turnFromX: number
+  turnFromZ: number
+  turnFromYaw: number
+  prevX: number
+  prevZ: number
   homeX: number
   homeZ: number
   homeDir: number
@@ -114,11 +124,11 @@ export class City {
     this.buildCityModel(world)
     this.buildRoadGraphics()
     this.buildSignals()
+    this.buildConstruction(world)
     this.buildSpots()
     this.buildTrees(world)
     this.buildPedestrians()
     this.buildTraffic(world)
-    this.buildConstruction(world)
     this.buildBounds(world)
     scene.add(this.group)
   }
@@ -131,9 +141,14 @@ export class City {
       car.speed = car.cruise
       car.offset = 0
       car.avoid = 0
+      car.avoidSide = 0
       car.recover = 0
+      car.turn = 0
+      car.yaw = this.travelYaw(car.axis, car.dir)
+      car.prevX = car.homeX
+      car.prevZ = car.homeZ
       car.mesh.position.set(car.homeX, 0.05, car.homeZ)
-      car.mesh.rotation.y = car.axis === 'x' ? (car.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : car.dir > 0 ? 0 : Math.PI
+      car.mesh.rotation.y = car.yaw
       this.syncTrafficBody(car)
     }
   }
@@ -142,14 +157,24 @@ export class City {
     this.signalTime += dt
     paintCitySignals(this.signalLamps, this.signalTime)
     for (const car of this.trafficCars) {
+      car.prevX = car.mesh.position.x
+      car.prevZ = car.mesh.position.z
       car.recover = Math.max(0, car.recover - dt)
+      if (car.turn > 0) {
+        this.steerTurn(car, dt)
+        continue
+      }
       this.obeySignal(car, dt)
       this.followLeader(car, taxi)
       this.avoidHazards(car, dt, taxi)
+      this.slowForTurn(car)
       this.driveCar(car, dt)
     }
     this.separateTraffic(taxi)
-    for (const car of this.trafficCars) this.syncTrafficBody(car)
+    for (const car of this.trafficCars) {
+      if (car.turn <= 0) this.faceCar(car, dt)
+      this.syncTrafficBody(car)
+    }
     for (const worker of this.workers) {
       const mixer = worker.userData.mixer as THREE.AnimationMixer | undefined
       mixer?.update(dt)
@@ -223,41 +248,70 @@ export class City {
   }
 
   private buildSpots(): void {
+    const candidates: [number, number][] = []
     const south = MAIN_Z - SIDEWALK_CENTER
     const north = MAIN_Z + SIDEWALK_CENTER
-    const sidewalks: [number, number][] = [
-      [-22, south],
-      [24, south],
-      [-62, south],
-      [-90, south],
-      [-144, south],
-      [-216, south],
-      [54, south],
-      [72, south],
-      [152, south],
-      [24, north],
-      [-52, north],
-      [88, north],
-      [-160, north],
-      [SIDEWALK_CENTER, 8],
-      [SIDEWALK_CENTER, -18],
-      [-SIDEWALK_CENTER, -48],
-      [-36 - SIDEWALK_CENTER, -8],
-      [-36 - SIDEWALK_CENTER, -36],
-      [-36 + SIDEWALK_CENTER, -22],
-      [-108 - SIDEWALK_CENTER, -8],
-      [108 - SIDEWALK_CENTER, -8],
-      [36 + SIDEWALK_CENTER, -54],
-      [36 - SIDEWALK_CENTER, -72],
-      [108 + SIDEWALK_CENTER, -40],
-    ]
-    sidewalks.forEach(([x, z], i) => {
-      if (!this.onSidewalk(x, z)) return
-      this.spots.push({
-        position: new THREE.Vector3(x, 0, z),
-        name: PLACE_NAMES[i % PLACE_NAMES.length],
-      })
-    })
+    for (let x = -246; x <= 246; x += 12) {
+      candidates.push([x, south], [x, north])
+    }
+    for (const street of CROSS_STREETS) {
+      for (const side of [-1, 1] as const) {
+        const x = street + side * SIDEWALK_CENTER
+        for (let z = -96; z <= 96; z += 12) candidates.push([x, z])
+      }
+    }
+
+    const place = (minGap: number): void => {
+      this.spots.length = 0
+      let nameIndex = 0
+      for (const [x, z] of candidates) {
+        if (!this.isFareSpot(x, z)) continue
+        if (this.spots.some((spot) => Math.hypot(x - spot.position.x, z - spot.position.z) < minGap)) continue
+        this.spots.push({
+          position: new THREE.Vector3(x, 0, z),
+          name: PLACE_NAMES[nameIndex % PLACE_NAMES.length],
+        })
+        nameIndex += 1
+      }
+    }
+
+    place(16)
+    if (this.spots.length < 12) place(10)
+  }
+
+  private isFareSpot(x: number, z: number): boolean {
+    if (!this.onSidewalk(x, z)) return false
+    if (!this.insideDriveArea(x, z)) return false
+    if (this.blocked(x, z, 1.15)) return false
+    const curb = this.curbApproach(x, z)
+    if (!curb) return false
+    if (!this.insideDriveArea(curb.x, curb.z)) return false
+    if (this.blocked(curb.x, curb.z, 1.45)) return false
+    return Math.hypot(curb.x - x, curb.z - z) <= PICKUP_RADIUS - 0.8
+  }
+
+  private insideDriveArea(x: number, z: number): boolean {
+    return Math.abs(x) <= 268 && Math.abs(z) <= 106
+  }
+
+  private curbApproach(x: number, z: number): { x: number; z: number } | null {
+    const roadHalf = ROAD_WIDTH / 2
+    if (Math.abs(z - MAIN_Z) > roadHalf && Math.abs(z - MAIN_Z) < roadHalf + SIDEWALK_WIDTH) {
+      const side = z >= MAIN_Z ? 1 : -1
+      return { x, z: MAIN_Z + side * (roadHalf - 1.7) }
+    }
+    const street = CROSS_STREETS.find(
+      (lane) => Math.abs(x - lane) > roadHalf && Math.abs(x - lane) < roadHalf + SIDEWALK_WIDTH,
+    )
+    if (street === undefined) return null
+    const side = x >= street ? 1 : -1
+    return { x: street + side * (roadHalf - 1.7), z }
+  }
+
+  private blocked(x: number, z: number, pad: number): boolean {
+    return this.colliders.some(
+      (box) => x > box.minX - pad && x < box.maxX + pad && z > box.minZ - pad && z < box.maxZ + pad,
+    )
   }
 
   private onSidewalk(x: number, z: number): boolean {
@@ -343,7 +397,16 @@ export class City {
         halfH,
         offset: 0,
         avoid: 0,
+        avoidSide: 0,
         recover: 0,
+        yaw: mesh.rotation.y,
+        turn: 0,
+        turnFromDir: lane.dir,
+        turnFromX: mesh.position.x,
+        turnFromZ: mesh.position.z,
+        turnFromYaw: mesh.rotation.y,
+        prevX: mesh.position.x,
+        prevZ: mesh.position.z,
         homeX: mesh.position.x,
         homeZ: mesh.position.z,
         homeDir: lane.dir,
@@ -420,45 +483,105 @@ export class City {
       consider(other.mesh.position.x, other.mesh.position.z, Math.max(other.halfW, other.halfL * 0.42))
     }
 
+    let targetAvoid = 0
     if (threatAlong < 18) {
-      const side = threatLat >= 0 ? -1 : 1
-      car.avoid = side * (car.recover > 0 ? 2.8 : 2.35)
+      if (car.avoidSide === 0) car.avoidSide = threatLat >= 0 ? -1 : 1
+      targetAvoid = car.avoidSide * (car.recover > 0 ? 2.8 : 2.35)
       if (threatAlong < 7.5 && Math.abs(threatLat) < 1.7) {
         car.speed = Math.min(car.speed, Math.max(0.6, threatAlong * 1.15))
       }
     } else if (car.recover <= 0) {
-      car.avoid *= Math.max(0, 1 - 2.4 * dt)
-      if (Math.abs(car.avoid) < 0.05) car.avoid = 0
+      car.avoidSide = 0
     }
+
+    car.avoid += (targetAvoid - car.avoid) * Math.min(1, 3.2 * dt)
+    if (targetAvoid === 0 && Math.abs(car.avoid) < 0.04) car.avoid = 0
 
     car.offset += (car.avoid - car.offset) * Math.min(1, 3.4 * dt)
     car.offset = THREE.MathUtils.clamp(car.offset, -2.7, 2.7)
   }
 
+  private slowForTurn(car: TrafficCar): void {
+    const end = car.axis === 'x' ? (car.dir > 0 ? 246 : -246) : car.dir > 0 ? 94 : -94
+    const pos = car.axis === 'x' ? car.mesh.position.x : car.mesh.position.z
+    const dist = (end - pos) * car.dir
+    if (dist < 18) car.speed = Math.min(car.speed, Math.max(1.4, (car.cruise * Math.max(0, dist)) / 18))
+  }
+
   private driveCar(car: TrafficCar, dt: number): void {
     if (car.axis === 'x') {
       car.mesh.position.x += car.dir * car.speed * dt
-      if (car.mesh.position.x > 248 || car.mesh.position.x < -248) {
-        car.dir *= -1
-        car.mesh.position.x = THREE.MathUtils.clamp(car.mesh.position.x, -248, 248)
-        car.offset = 0
-        car.avoid = 0
-      }
       car.mesh.position.z = car.lane + (car.dir > 0 ? 1.7 : -1.7) + car.offset
+      if ((car.dir > 0 && car.mesh.position.x >= 246) || (car.dir < 0 && car.mesh.position.x <= -246)) {
+        this.beginTurn(car)
+      }
     } else {
       car.mesh.position.z += car.dir * car.speed * dt
-      if (car.mesh.position.z > 96 || car.mesh.position.z < -96) {
-        car.dir *= -1
-        car.mesh.position.z = THREE.MathUtils.clamp(car.mesh.position.z, -96, 96)
-        car.offset = 0
-        car.avoid = 0
-      }
       car.mesh.position.x = car.lane + (car.dir > 0 ? -1.7 : 1.7) + car.offset
+      if ((car.dir > 0 && car.mesh.position.z >= 94) || (car.dir < 0 && car.mesh.position.z <= -94)) {
+        this.beginTurn(car)
+      }
     }
     car.mesh.position.y = 0.05
-    const vx = car.axis === 'x' ? car.dir * Math.max(car.speed, 0.4) : (car.avoid - car.offset) * 5
-    const vz = car.axis === 'z' ? car.dir * Math.max(car.speed, 0.4) : (car.avoid - car.offset) * 5
-    car.mesh.rotation.y = Math.atan2(vx, vz)
+  }
+
+  private beginTurn(car: TrafficCar): void {
+    car.turn = 0.001
+    car.speed = 0
+    car.avoid = 0
+    car.avoidSide = 0
+    car.offset = 0
+    car.turnFromDir = car.dir
+    car.turnFromX = car.mesh.position.x
+    car.turnFromZ = car.mesh.position.z
+    car.turnFromYaw = car.yaw
+  }
+
+  private steerTurn(car: TrafficCar, dt: number): void {
+    car.turn = Math.min(1, car.turn + dt / 1.25)
+    const ease = car.turn * car.turn * (3 - 2 * car.turn)
+    const fromDir = car.turnFromDir
+    const toDir = -fromDir
+    if (car.axis === 'x') {
+      const fromZ = car.lane + (fromDir > 0 ? 1.7 : -1.7)
+      const toZ = car.lane + (toDir > 0 ? 1.7 : -1.7)
+      car.mesh.position.x = car.turnFromX + Math.sin(Math.PI * ease) * 3.4 * fromDir
+      car.mesh.position.z = fromZ + (toZ - fromZ) * ease
+    } else {
+      const fromX = car.lane + (fromDir > 0 ? -1.7 : 1.7)
+      const toX = car.lane + (toDir > 0 ? -1.7 : 1.7)
+      car.mesh.position.z = car.turnFromZ + Math.sin(Math.PI * ease) * 3.4 * fromDir
+      car.mesh.position.x = fromX + (toX - fromX) * ease
+    }
+    car.mesh.position.y = 0.05
+    const turnSign = car.axis === 'x' ? -fromDir : fromDir
+    car.yaw = wrapAngle(this.travelYaw(car.axis, fromDir) + Math.PI * ease * turnSign)
+    car.mesh.rotation.y = car.yaw
+    if (car.turn >= 1) {
+      car.dir = toDir
+      car.turn = 0
+      car.yaw = this.travelYaw(car.axis, car.dir)
+      car.mesh.rotation.y = car.yaw
+      car.speed = car.cruise * 0.45
+    }
+  }
+
+  private faceCar(car: TrafficCar, dt: number): void {
+    const travel = this.travelYaw(car.axis, car.dir)
+    let desired = travel
+    const dx = car.mesh.position.x - car.prevX
+    const dz = car.mesh.position.z - car.prevZ
+    if (car.speed > 0.8 && Math.hypot(dx, dz) > 0.012) {
+      desired = travel + THREE.MathUtils.clamp(wrapAngle(Math.atan2(dx, dz) - travel), -0.42, 0.42)
+    }
+    const maxStep = 2.1 * dt
+    car.yaw = wrapAngle(car.yaw + THREE.MathUtils.clamp(wrapAngle(desired - car.yaw), -maxStep, maxStep))
+    car.mesh.rotation.y = car.yaw
+  }
+
+  private travelYaw(axis: 'x' | 'z', dir: number): number {
+    if (axis === 'x') return dir > 0 ? Math.PI / 2 : -Math.PI / 2
+    return dir > 0 ? 0 : Math.PI
   }
 
   private separateTraffic(taxi?: TrafficBlocker): void {
@@ -466,6 +589,7 @@ export class City {
       const a = this.trafficCars[i]
       for (let j = i + 1; j < this.trafficCars.length; j += 1) {
         const b = this.trafficCars[j]
+        if (a.turn > 0 || b.turn > 0) continue
         const hit = overlapBoxes(carBox(a), carBox(b))
         if (!hit) continue
         a.mesh.position.x += hit.nx * (hit.depth * 0.52 + 0.04)
@@ -479,6 +603,7 @@ export class City {
         a.recover = Math.max(a.recover, 1.4)
         b.recover = Math.max(b.recover, 1.4)
       }
+      if (a.turn > 0) continue
       if (!taxi) continue
       const hit = overlapBoxes(carBox(a), taxi)
       if (!hit) continue
@@ -528,6 +653,7 @@ export class City {
   }
 
   bumpTraffic(car: TrafficCar, nx: number, nz: number, depth = 0.4): void {
+    if (car.turn > 0) return
     car.mesh.position.x -= nx * (depth + 0.08)
     car.mesh.position.z -= nz * (depth + 0.08)
     this.syncOffset(car)
@@ -826,6 +952,13 @@ export class City {
       world.addBody(body)
     }
   }
+}
+
+function wrapAngle(angle: number): number {
+  let wrapped = angle
+  while (wrapped > Math.PI) wrapped -= Math.PI * 2
+  while (wrapped < -Math.PI) wrapped += Math.PI * 2
+  return wrapped
 }
 
 function poleFootprint(obj: THREE.Object3D): { x: number; z: number } | null {

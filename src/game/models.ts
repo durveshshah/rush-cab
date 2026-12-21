@@ -17,6 +17,7 @@ import {
 const MAPLE_TREE = '/models/trees/maple_tree.glb'
 const SKY_MODEL = '/models/sky/sky.glb'
 const SKY_RADIUS = 720
+const SEATED_HEIGHT = 0.78
 let mapleBake: MapleBake | null = null
 
 type MapleBake = {
@@ -177,11 +178,13 @@ export function createDriver(taxi?: THREE.Object3D): THREE.Group {
     pivot.position.z -= center.z
     plantOnGround(pivot, 0)
     driver.add(pivot)
+    driver.userData.staticDriver = true
   } else if (hasAsset('/models/real/casual-walker.glb')) {
+    const body = new THREE.Group()
     const { root } = instantiate('/models/real/casual-walker.glb')
-    scaleToHeight(root, 1.2)
-    plantOnGround(root, 0)
-    driver.add(root)
+    body.add(root)
+    driver.add(body)
+    poseDriver(driver, 0)
   } else {
     driver.add(createSeatedFigure())
   }
@@ -193,6 +196,29 @@ export function createDriver(taxi?: THREE.Object3D): THREE.Group {
     }
   })
   return driver
+}
+
+export function poseDriver(driver: THREE.Object3D, steer: number): void {
+  if (driver.userData.staticDriver) return
+  const turn = THREE.MathUtils.clamp(steer / 0.34, -1, 1)
+  const body = driver.children[0]
+  poseSeatedPassenger(driver)
+  const setBone = (name: string, x: number, y = 0, z = 0): void => {
+    const bone = driver.getObjectByName(name)
+    if (!bone) return
+    bone.rotation.set(x, y, z)
+  }
+  const left = Math.max(turn, 0)
+  const right = Math.max(-turn, 0)
+  setBone('spine', 0.12, turn * 0.08, 0)
+  setBone('chest', 0.08, turn * 0.05, 0)
+  setBone('upperarm_L', 1.35 + left * 0.15 - right * 0.17, -0.25, -1.0 - left * 0.28 + right * 0.32)
+  setBone('upperarm_R', 1.35 - left * 0.2 + right * 0.35, -0.25, 1.0 - left * 0.38 + right * 0.15)
+  setBone('forearm_L', -0.4 + left * 0.25 - right * 0.3, 0, 0)
+  setBone('forearm_R', 0.4 - left * 0.25 - right * 0.2, 0, 0)
+  setBone('hand_L', 0.18, 0.28, 0.38 - left * 0.18 + right * 0.17)
+  setBone('hand_R', 0.18, -0.28, -0.38 - left * 0.17 + right * 0.18)
+  if (body instanceof THREE.Group) fitSeatedPassenger(body)
 }
 
 function driverSeatPosition(taxi?: THREE.Object3D): THREE.Vector3 {
@@ -311,6 +337,7 @@ export function createPassenger(seed: number): THREE.Group {
     if (idle) mixer.clipAction(idle).play()
     if (wave) mixer.clipAction(wave).play()
     person.userData.mixer = mixer
+    person.userData.seed = seed
     addFareMarkers(person)
     return person
   }
@@ -361,11 +388,114 @@ export function createPassenger(seed: number): THREE.Group {
   }
 
   addFareMarkers(person)
+  person.userData.seed = seed
 
   person.traverse((obj) => {
     if (obj instanceof THREE.Mesh) obj.castShadow = true
   })
   return person
+}
+
+export function createSeatedPassenger(seed: number): THREE.Group {
+  const person = new THREE.Group()
+  person.name = 'passenger'
+  const body = new THREE.Group()
+  const path = PASSENGER_MODELS[Math.abs(seed) % PASSENGER_MODELS.length]
+  if (hasAsset(path)) {
+    const { root } = instantiate(path)
+    body.add(root)
+    poseSeatedPassenger(body)
+    fitSeatedPassenger(body)
+  } else {
+    const figure = createSeatedFigure()
+    figure.scale.setScalar(1.15)
+    body.add(figure)
+    fitSeatedPassenger(body)
+  }
+  person.add(body)
+  person.userData.staticSit = true
+  person.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.castShadow = true
+      obj.receiveShadow = true
+    }
+  })
+  return person
+}
+
+const ARM_BONES = [
+  'shoulder_L',
+  'shoulder_R',
+  'upperarm_L',
+  'upperarm_R',
+  'forearm_L',
+  'forearm_R',
+  'hand_L',
+  'hand_R',
+] as const
+
+function captureArmBind(person: THREE.Object3D): void {
+  if (person.userData.armBind) return
+  const bind: Record<string, THREE.Quaternion> = {}
+  for (const name of ARM_BONES) {
+    const bone = person.getObjectByName(name)
+    if (bone) bind[name] = bone.quaternion.clone()
+  }
+  person.userData.armBind = bind
+}
+
+function poseArmFromBind(person: THREE.Object3D, name: string, x = 0, y = 0, z = 0): void {
+  const bone = person.getObjectByName(name)
+  const bind = (person.userData.armBind as Record<string, THREE.Quaternion> | undefined)?.[name]
+  if (!bone || !bind) return
+  bone.quaternion.copy(bind)
+  if (x === 0 && y === 0 && z === 0) return
+  bone.rotation.set(x, y, z)
+  const extra = bone.quaternion.clone()
+  bone.quaternion.copy(bind).multiply(extra)
+}
+
+export function poseSeatedPassenger(person: THREE.Object3D): void {
+  captureArmBind(person)
+  const setBone = (name: string, x: number, y = 0, z = 0): void => {
+    const bone = person.getObjectByName(name)
+    if (!bone) return
+    bone.rotation.set(x, y, z)
+  }
+  setBone('hips', 0.08, 0, 0)
+  setBone('thigh_L', 1.42, 0.06, 0.04)
+  setBone('thigh_R', 1.42, -0.06, -0.04)
+  setBone('calf_L', 1.38, 0, 0)
+  setBone('calf_R', 1.38, 0, 0)
+  setBone('foot_L', -0.18, 0, 0)
+  setBone('foot_R', -0.18, 0, 0)
+  setBone('spine', 0.1, 0, 0)
+  setBone('spine1', 0.06, 0, 0)
+  setBone('chest', 0.04, 0, 0)
+  setBone('neck', -0.04, 0, 0)
+  poseArmFromBind(person, 'shoulder_L')
+  poseArmFromBind(person, 'shoulder_R')
+  poseArmFromBind(person, 'upperarm_L', 0.08, 0, 0.100)
+  poseArmFromBind(person, 'upperarm_R', 0.08, 0, -0.100)
+  poseArmFromBind(person, 'forearm_L', 0.7, 0, 0)
+  poseArmFromBind(person, 'forearm_R', 0.7, 0, 0)
+  poseArmFromBind(person, 'hand_L')
+  poseArmFromBind(person, 'hand_R')
+}
+
+function fitSeatedPassenger(person: THREE.Group): void {
+  if (person.userData.fitted) return
+  person.updateMatrixWorld(true)
+  const box = measure(person)
+  const size = box.getSize(new THREE.Vector3())
+  if (size.y > 0.01) person.scale.multiplyScalar(SEATED_HEIGHT / size.y)
+  person.updateMatrixWorld(true)
+  const seated = measure(person)
+  const center = seated.getCenter(new THREE.Vector3())
+  person.position.x -= center.x
+  person.position.z -= center.z
+  person.position.y -= seated.min.y
+  person.userData.fitted = true
 }
 
 export function createPedestrian(seed: number, path = PEDESTRIAN_MODELS[Math.abs(seed) % PEDESTRIAN_MODELS.length]): THREE.Group {

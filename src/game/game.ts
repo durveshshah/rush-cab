@@ -131,6 +131,7 @@ export class Game {
     this.timeLeft = this.settings.timeLimit
     this.taxi.reset()
     this.taxi.settle(this.city)
+    this.taxi.setPassenger(null)
     this.city.resetTraffic()
     this.camPos.copy(this.taxi.position).add(new THREE.Vector3(-6.4, 3.2, 0))
     this.fares.reset()
@@ -142,6 +143,7 @@ export class Game {
     this.mode = 'menu'
     this.audio.setPlaying(false)
     this.taxi.reset()
+    this.taxi.setPassenger(null)
     this.taxi.settle(this.city)
     this.camPos.copy(this.taxi.position).add(new THREE.Vector3(-6.4, 3.2, 0))
     this.overlay.classList.remove('hidden')
@@ -207,6 +209,7 @@ export class Game {
         this.timeLeft += 16
         this.flash(`FARE $${this.fares.cash}`)
       }
+      this.syncPassengerSeat()
 
       this.timeLeft -= dt
       if (this.timeLeft <= 0) this.gameOver()
@@ -454,9 +457,16 @@ export class Game {
     window.setTimeout(() => combo.classList.remove('show'), 900)
   }
 
+  private syncPassengerSeat(): void {
+    const fare = this.fares.active
+    const onboard = Boolean(fare && fare.boarding <= 0)
+    this.taxi.setPassenger(onboard && fare ? fare.seed : null)
+  }
+
   private gameOver(): void {
     this.mode = 'over'
     this.audio.setPlaying(false)
+    this.taxi.setPassenger(null)
     this.overlay.classList.remove('hidden')
     this.hud.classList.add('hidden')
     this.setPanel('over')
@@ -562,6 +572,7 @@ function layoutHtml(): string {
         <div class="stat"><span class="label">MPH</span><span class="value" id="speed">0</span></div>
       </div>
       <button class="hud-menu" id="hud-menu-btn" type="button">MENU</button>
+      <button class="hud-recenter" id="recenter-btn" type="button">CENTER</button>
       <div class="fare-card">
         <div class="kicker" id="fare-kicker">PICK UP A FARE</div>
         <div class="dest" id="fare-dest">Slow down beside a waving rider</div>
@@ -583,7 +594,7 @@ function layoutHtml(): string {
       <div class="panel" id="menu-panel">
         <h1>RUSH CAB</h1>
         <p>Pick up waving riders, smash the clock, and drop them off across the city.</p>
-        <p class="hint">Drag to look around. Scroll to zoom. Q/E orbit, C resets the camera.</p>
+        <p class="hint">Drag to look around. Scroll to zoom. Q/E orbit, C or CENTER resets the camera.</p>
         <button class="start-btn" id="start-btn" type="button">START SHIFT</button>
         <button class="menu-btn" id="settings-btn" type="button">SETTINGS</button>
       </div>

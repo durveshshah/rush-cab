@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import type { City } from './city'
 import { SPAWN_X, SPAWN_YAW, SPAWN_Z } from './constants'
 import type { Input } from './input'
-import { createTaxiMesh } from './models'
+import { createSeatedPassenger, createTaxiMesh, poseDriver, poseSeatedPassenger } from './models'
 
 export class Taxi {
   readonly mesh = new THREE.Group()
@@ -17,6 +17,11 @@ export class Taxi {
 
   private wheels: THREE.Object3D[] = []
   private wheelBase: THREE.Quaternion[] = []
+  private steeringWheel: THREE.Object3D | null = null
+  private steeringBase = new THREE.Quaternion()
+  private visual: THREE.Group
+  private passenger: THREE.Group | null = null
+  private passengerSeed: number | null = null
   private city: City | null = null
   private pitch = 0
   private readonly maxSteer = 0.34
@@ -30,6 +35,7 @@ export class Taxi {
 
   constructor(scene: THREE.Scene, world: CANNON.World) {
     const visual = createTaxiMesh()
+    this.visual = visual
     this.mesh.add(visual)
     scene.add(this.mesh)
 
@@ -38,6 +44,8 @@ export class Taxi {
       if (wheel) this.wheels.push(wheel)
     }
     this.wheelBase = this.wheels.map((wheel) => wheel.quaternion.clone())
+    this.steeringWheel = visual.getObjectByName('steering_5') ?? null
+    if (this.steeringWheel) this.steeringBase.copy(this.steeringWheel.quaternion)
 
     const chassis = new CANNON.Body({ mass: 1480 })
     chassis.addShape(new CANNON.Box(new CANNON.Vec3(1.08, 0.4, 2.68)), new CANNON.Vec3(0, 0.4, 0))
@@ -103,7 +111,26 @@ export class Taxi {
     this.signedSpeed = 0
     this.impact = 0
     this.pitch = 0
+    this.setPassenger(null)
     this.syncVisuals()
+  }
+
+  setPassenger(seed: number | null): void {
+    if (seed === this.passengerSeed) return
+    if (this.passenger) {
+      this.visual.remove(this.passenger)
+      this.passenger = null
+    }
+    this.passengerSeed = seed
+    if (seed === null) return
+    const rider = createSeatedPassenger(seed)
+    const driver = this.visual.getObjectByName('driver')
+    const seatY = driver?.position.y ?? -0.20
+    const seatZ = driver?.position.z ?? 0.16
+    rider.position.set(-0.36, seatY, seatZ - 1.05)
+    rider.rotation.y = 0
+    this.visual.add(rider)
+    this.passenger = rider
   }
 
   settle(city: City): void {
@@ -287,6 +314,12 @@ export class Taxi {
     const mixer = driver?.userData.mixer as THREE.AnimationMixer | undefined
     mixer?.update(1 / 60)
     const steer = this.vehicle.wheelInfos[0]?.steering ?? 0
+    if (driver) poseDriver(driver, steer)
+    if (this.passenger && !this.passenger.userData.staticSit) poseSeatedPassenger(this.passenger)
+    if (this.steeringWheel) {
+      this.steeringWheel.quaternion.copy(this.steeringBase)
+      this.steeringWheel.rotateZ(steer * 3.1)
+    }
     for (let i = 0; i < this.wheels.length; i++) {
       this.vehicle.updateWheelTransform(i)
       const spin = this.vehicle.wheelInfos[i]?.rotation ?? 0

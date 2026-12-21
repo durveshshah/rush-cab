@@ -31,6 +31,11 @@ export class Input {
 
     this.bindHold(root.querySelector('.btn.gas') as HTMLElement, (v) => (this.gasHeld = v))
     this.bindHold(root.querySelector('.btn.brake') as HTMLElement, (v) => (this.brakeHeld = v))
+    root.querySelector('#recenter-btn')?.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      this.resetCamera()
+    })
 
     this.zone.addEventListener('pointerdown', (e) => this.onStickDown(e))
     window.addEventListener('pointermove', (e) => this.onStickMove(e))

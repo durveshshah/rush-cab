@@ -7,6 +7,7 @@ export type Fare = {
   pickup: Spot
   dropoff: Spot
   mesh: THREE.Group
+  seed: number
   taken: boolean
   boarding: number
 }
@@ -109,6 +110,7 @@ export class FareSystem {
   }
 
   private spawnWave(): void {
+    if (this.spots.length < 2) return
     const used = new Set<number>()
     const ordered = this.spots
       .map((spot, index) => ({
@@ -118,18 +120,20 @@ export class FareSystem {
       }))
       .sort((a, b) => a.d - b.d)
 
-    for (let i = 0; i < 5; i++) {
+    const wave = Math.min(5, Math.floor(this.spots.length / 2))
+    for (let i = 0; i < wave; i++) {
       const pickupIndex = i === 0 ? ordered[0].index : this.pickIndex(used)
       used.add(pickupIndex)
       const dropoff = this.pickSpot(used)
-      const mesh = createPassenger(pickupIndex + i * 3)
+      const seed = pickupIndex + i * 3
+      const mesh = createPassenger(seed)
       const pickup = this.spots[pickupIndex]
       mesh.position.copy(pickup.position)
       mesh.position.y = this.heightAt(pickup.position.x, pickup.position.z)
       mesh.rotation.y = Math.PI
       mesh.scale.setScalar(mesh.userData.mixer ? 1 : 1.45)
       this.scene.add(mesh)
-      this.fares.push({ pickup, dropoff, mesh, taken: false, boarding: 0 })
+      this.fares.push({ pickup, dropoff, mesh, seed, taken: false, boarding: 0 })
     }
   }
 
