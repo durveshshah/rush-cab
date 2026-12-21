@@ -5,7 +5,7 @@ import { Game } from './game/game'
 const root = document.querySelector<HTMLDivElement>('#app')
 if (!root) throw new Error('Missing #app')
 
-root.innerHTML = '<div class="boot">Loading city models…</div>'
+root.innerHTML = '<div class="boot">Loading</div>'
 
 loadAssets()
   .then(() => {
