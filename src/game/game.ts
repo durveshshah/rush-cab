@@ -8,6 +8,7 @@ import { FareSystem } from './fares'
 import { Input } from './input'
 import { loadSettings, saveSettings, TIME_LIMITS, type GameSettings } from './settings'
 import { createSkyDome } from './models'
+import { viewSize } from './orientation'
 import { Taxi } from './taxi'
 
 type Mode = 'menu' | 'settings' | 'playing' | 'over'
@@ -34,9 +35,20 @@ export class Game {
   private hud: HTMLElement
   private overlay: HTMLElement
   private camPos = new THREE.Vector3(0, 6, -10)
-  private raycaster = new THREE.Raycaster()
+  private look = new THREE.Vector3()
+  private desired = new THREE.Vector3()
+  private offset = new THREE.Vector3()
+  private back = new THREE.Vector3()
   private sky: THREE.Group
   private mobile: boolean
+  private hudTimer = 0
+  private hudCash: HTMLElement | null = null
+  private hudTime: HTMLElement | null = null
+  private hudSpeed: HTMLElement | null = null
+  private hudKicker: HTMLElement | null = null
+  private hudDest: HTMLElement | null = null
+  private hudArrow: HTMLElement | null = null
+  private hudMinimap: HTMLCanvasElement | null = null
 
   constructor(root: HTMLElement) {
     this.mobile = matchMedia('(pointer: coarse)').matches || window.innerWidth < 900
@@ -51,16 +63,23 @@ export class Game {
     const canvas = document.createElement('canvas')
     root.prepend(canvas)
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.mobile, alpha: false })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.mobile ? 1.5 : 2))
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false)
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !this.mobile,
+      alpha: false,
+      powerPreference: this.mobile ? 'low-power' : 'high-performance',
+      stencil: false,
+    })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.mobile ? 1 : 2))
+    const view = viewSize()
+    this.renderer.setSize(view.width, view.height, false)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMapping = this.mobile ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.shadowMap.enabled = !this.mobile
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
 
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 900)
+    this.camera = new THREE.PerspectiveCamera(62, view.width / view.height, 0.1, this.mobile ? 420 : 900)
 
     const hemi = new THREE.HemisphereLight(0xdde7f2, 0x6b5a45, 0.55)
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.1)
@@ -72,27 +91,36 @@ export class Game {
     this.sun.shadow.camera.top = 50
     this.sun.shadow.camera.bottom = -50
     this.scene.add(hemi, this.sun, this.sun.target)
-    this.scene.fog = new THREE.Fog(0xb3a6b8, 95, 340)
+    this.scene.fog = new THREE.Fog(0xb3a6b8, this.mobile ? 70 : 95, this.mobile ? 240 : 340)
     this.sky = createSkyDome()
     this.scene.add(this.sky)
 
-    new HDRLoader().load('/hdri/sky.hdr', (texture) => {
-      texture.mapping = THREE.EquirectangularReflectionMapping
-      this.scene.environment = texture
-    })
+    if (!this.mobile) {
+      new HDRLoader().load('/hdri/sky.hdr', (texture) => {
+        texture.mapping = THREE.EquirectangularReflectionMapping
+        this.scene.environment = texture
+      })
+    }
 
     this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, GRAVITY, 0) })
     this.world.broadphase = new CANNON.SAPBroadphase(this.world)
     this.world.allowSleep = false
     this.world.defaultContactMaterial.friction = 0.3
-    ;(this.world.solver as CANNON.GSSolver).iterations = 12
+    ;(this.world.solver as CANNON.GSSolver).iterations = this.mobile ? 8 : 12
 
-    this.city = new City(this.scene, this.world)
+    this.city = new City(this.scene, this.world, this.mobile)
     this.taxi = new Taxi(this.scene, this.world)
     this.taxi.settle(this.city)
     this.camPos.copy(this.taxi.position).add(new THREE.Vector3(-6.4, 3.2, 0))
     this.fares = new FareSystem(this.scene, this.city.spots, (x, z) => this.city.terrain.heightAt(x, z))
     this.input = new Input(this.hud, canvas)
+    this.hudCash = this.hud.querySelector('#cash')
+    this.hudTime = this.hud.querySelector('#time')
+    this.hudSpeed = this.hud.querySelector('#speed')
+    this.hudKicker = this.hud.querySelector('#fare-kicker')
+    this.hudDest = this.hud.querySelector('#fare-dest')
+    this.hudArrow = this.hud.querySelector('.arrow')
+    this.hudMinimap = this.hud.querySelector('.minimap') as HTMLCanvasElement | null
 
     this.beacon = new THREE.Mesh(
       new THREE.CylinderGeometry(0.35, 0.35, 18, 10),
@@ -105,7 +133,8 @@ export class Game {
     this.scene.add(this.beacon, this.dropMarker)
 
     window.addEventListener('resize', () => this.resize())
-    document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false })
+    window.addEventListener('orientationchange', () => this.resize())
+    window.visualViewport?.addEventListener('resize', () => this.resize())
     const unlockAudio = () => this.audio.unlock()
     window.addEventListener('pointerdown', unlockAudio)
     window.addEventListener('keydown', unlockAudio)
@@ -224,7 +253,11 @@ export class Game {
 
     this.updateCamera()
     this.updateMarkers()
-    this.updateHud()
+    this.hudTimer += dt
+    if (!this.mobile || this.hudTimer >= 0.1) {
+      this.hudTimer = 0
+      this.updateHud()
+    }
     this.audio.setEngine(this.taxi.speed, this.input.throttle && this.mode === 'playing')
     this.renderer.render(this.scene, this.camera)
   }
@@ -323,26 +356,28 @@ export class Game {
   }
 
   private updateCamera(): void {
-    const look = this.taxi.position.clone().add(new THREE.Vector3(0, 1.7, 0))
+    this.look.copy(this.taxi.position)
+    this.look.y += 1.7
     const yaw = this.taxi.heading + this.input.camYaw
     const dist = 6.4 * this.input.camZoom
     const height = 2.8 + this.input.camPitch * 3.4
-    const back = new THREE.Vector3(Math.sin(yaw) * -dist, height, Math.cos(yaw) * -dist)
-    const desired = this.taxi.position.clone().add(back)
-    const offset = desired.clone().sub(look)
-    const distance = offset.length()
-    this.raycaster.set(look, offset.clone().normalize())
-    this.raycaster.far = distance
-    const hits = this.raycaster.intersectObjects(this.city.group.children, true)
-    const blocker = hits.find((hit) => hit.object !== this.city.terrain.mesh && hit.distance > 0.8)
-    if (blocker && blocker.distance < distance) {
-      desired.copy(look).add(offset.clone().normalize().multiplyScalar(Math.max(3.4, blocker.distance - 0.5)))
+    this.back.set(Math.sin(yaw) * -dist, height, Math.cos(yaw) * -dist)
+    this.desired.copy(this.taxi.position).add(this.back)
+    this.offset.copy(this.desired).sub(this.look)
+    const distance = this.offset.length()
+    if (distance > 0.001) {
+      this.offset.multiplyScalar(1 / distance)
+      const hit = cameraHitDistance(this.look.x, this.look.z, this.offset.x, this.offset.z, distance, this.city.colliders)
+      if (hit !== null) {
+        this.desired.copy(this.look).addScaledVector(this.offset, Math.max(3.4, hit - 0.5))
+      }
     }
-    this.keepCameraClear(desired)
-    this.camPos.lerp(desired, this.input.camDragging ? 0.45 : 0.14)
+    this.keepCameraClear(this.desired)
+    this.camPos.lerp(this.desired, this.input.camDragging ? 0.45 : 0.14)
     this.keepCameraClear(this.camPos)
     if (this.cameraInsideBuilding(this.camPos)) {
-      this.camPos.copy(look).add(new THREE.Vector3(0, 1.1, 0))
+      this.camPos.copy(this.look)
+      this.camPos.y += 1.1
     }
     const floor = this.city.terrain.heightAt(this.camPos.x, this.camPos.z) + 1.9
     if (this.camPos.y < floor) this.camPos.y += (floor - this.camPos.y) * 0.35
@@ -354,7 +389,7 @@ export class Game {
       this.camera.position.z += (Math.random() - 0.5) * this.shake
       this.shake *= 0.78
     }
-    this.camera.lookAt(look)
+    this.camera.lookAt(this.look)
     this.sun.position.set(this.taxi.position.x + 36, this.taxi.position.y + 58, this.taxi.position.z + 18)
     this.sun.target.position.copy(this.taxi.position)
     this.sun.target.updateMatrixWorld()
@@ -381,41 +416,35 @@ export class Game {
     ;(this.dropMarker.material as THREE.MeshBasicMaterial).color.setHex(color)
     ;(this.beacon.material as THREE.MeshBasicMaterial).color.setHex(color)
 
-    const arrow = this.hud.querySelector('.arrow') as HTMLElement | null
-    if (arrow) {
-      const to = target.clone().sub(this.taxi.position)
-      to.y = 0
-      const camForward = new THREE.Vector3()
-      this.camera.getWorldDirection(camForward)
-      camForward.y = 0
-      camForward.normalize()
-      const camRight = new THREE.Vector3().crossVectors(camForward, new THREE.Vector3(0, 1, 0)).normalize()
-      const screenX = to.dot(camRight)
-      const screenY = to.dot(camForward)
-      arrow.style.transform = `rotate(${(Math.atan2(screenX, screenY) * 180) / Math.PI}deg)`
+    if (this.hudArrow) {
+      const dx = target.x - this.taxi.position.x
+      const dz = target.z - this.taxi.position.z
+      this.camera.getWorldDirection(this.offset)
+      this.offset.y = 0
+      this.offset.normalize()
+      const camRightX = -this.offset.z
+      const camRightZ = this.offset.x
+      const screenX = dx * camRightX + dz * camRightZ
+      const screenY = dx * this.offset.x + dz * this.offset.z
+      this.hudArrow.style.transform = `rotate(${(Math.atan2(screenX, screenY) * 180) / Math.PI}deg)`
     }
   }
 
   private updateHud(): void {
-    const cash = this.hud.querySelector('#cash')
-    const time = this.hud.querySelector('#time')
-    const speed = this.hud.querySelector('#speed')
-    const kicker = this.hud.querySelector('#fare-kicker')
-    const dest = this.hud.querySelector('#fare-dest')
-    if (cash) cash.textContent = `$${this.fares.cash}`
-    if (time) time.textContent = `${Math.max(0, Math.ceil(this.timeLeft))}`
-    if (speed) {
+    if (this.hudCash) this.hudCash.textContent = `$${this.fares.cash}`
+    if (this.hudTime) this.hudTime.textContent = `${Math.max(0, Math.ceil(this.timeLeft))}`
+    if (this.hudSpeed) {
       const mph = Math.round(Math.abs(this.taxi.signedSpeed) * 2.237)
-      speed.textContent = this.taxi.signedSpeed < -0.6 ? `R ${mph}` : `${mph}`
+      this.hudSpeed.textContent = this.taxi.signedSpeed < -0.6 ? `R ${mph}` : `${mph}`
     }
     const label = this.fares.label()
-    if (kicker) kicker.textContent = label.kicker
-    if (dest) dest.textContent = label.dest
+    if (this.hudKicker) this.hudKicker.textContent = label.kicker
+    if (this.hudDest) this.hudDest.textContent = label.dest
     this.drawMinimap()
   }
 
   private drawMinimap(): void {
-    const canvas = this.hud.querySelector('.minimap') as HTMLCanvasElement | null
+    const canvas = this.hudMinimap
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
@@ -475,10 +504,71 @@ export class Game {
   }
 
   private resize(): void {
-    this.camera.aspect = window.innerWidth / window.innerHeight
+    const view = viewSize()
+    this.camera.aspect = view.width / view.height
     this.camera.updateProjectionMatrix()
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false)
+    this.renderer.setSize(view.width, view.height, false)
   }
+}
+
+function cameraHitDistance(
+  fromX: number,
+  fromZ: number,
+  dirX: number,
+  dirZ: number,
+  maxDist: number,
+  boxes: { minX: number; maxX: number; minZ: number; maxZ: number }[],
+): number | null {
+  let nearest = maxDist
+  let found = false
+  for (const box of boxes) {
+    const hit = rayAabb2(fromX, fromZ, dirX, dirZ, box)
+    if (hit !== null && hit > 0.8 && hit < nearest) {
+      nearest = hit
+      found = true
+    }
+  }
+  return found ? nearest : null
+}
+
+function rayAabb2(
+  fromX: number,
+  fromZ: number,
+  dirX: number,
+  dirZ: number,
+  box: { minX: number; maxX: number; minZ: number; maxZ: number },
+): number | null {
+  let tmin = 0
+  let tmax = Infinity
+  if (Math.abs(dirX) < 1e-8) {
+    if (fromX < box.minX || fromX > box.maxX) return null
+  } else {
+    let t1 = (box.minX - fromX) / dirX
+    let t2 = (box.maxX - fromX) / dirX
+    if (t1 > t2) {
+      const swap = t1
+      t1 = t2
+      t2 = swap
+    }
+    tmin = Math.max(tmin, t1)
+    tmax = Math.min(tmax, t2)
+    if (tmin > tmax) return null
+  }
+  if (Math.abs(dirZ) < 1e-8) {
+    if (fromZ < box.minZ || fromZ > box.maxZ) return null
+  } else {
+    let t1 = (box.minZ - fromZ) / dirZ
+    let t2 = (box.maxZ - fromZ) / dirZ
+    if (t1 > t2) {
+      const swap = t1
+      t1 = t2
+      t2 = swap
+    }
+    tmin = Math.max(tmin, t1)
+    tmax = Math.min(tmax, t2)
+    if (tmin > tmax) return null
+  }
+  return tmin
 }
 
 type Obb = {

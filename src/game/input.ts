@@ -1,3 +1,5 @@
+import { gamePointer } from './orientation'
+
 export class Input {
   steer = 0
   throttle = false
@@ -77,15 +79,16 @@ export class Input {
   private onCamDown(e: PointerEvent): void {
     if (this.camId !== null) return
     this.camId = e.pointerId
-    this.camLast = { x: e.clientX, y: e.clientY }
+    this.camLast = gamePointer(e.clientX, e.clientY)
     this.camDragging = true
   }
 
   private onCamMove(e: PointerEvent): void {
     if (this.camId !== e.pointerId) return
-    const dx = e.clientX - this.camLast.x
-    const dy = e.clientY - this.camLast.y
-    this.camLast = { x: e.clientX, y: e.clientY }
+    const point = gamePointer(e.clientX, e.clientY)
+    const dx = point.x - this.camLast.x
+    const dy = point.y - this.camLast.y
+    this.camLast = point
     this.camYaw -= dx * 0.005
     this.camPitch = Math.max(-0.35, Math.min(0.7, this.camPitch + dy * 0.004))
   }
@@ -127,14 +130,15 @@ export class Input {
     this.stickId = e.pointerId
     this.zone.setPointerCapture(e.pointerId)
     const r = this.zone.getBoundingClientRect()
-    this.stickOrigin = { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    this.stickOrigin = gamePointer(r.left + r.width / 2, r.top + r.height / 2)
     this.onStickMove(e)
   }
 
   private onStickMove(e: PointerEvent): void {
     if (this.stickId !== e.pointerId) return
-    const dx = e.clientX - this.stickOrigin.x
-    const dy = e.clientY - this.stickOrigin.y
+    const point = gamePointer(e.clientX, e.clientY)
+    const dx = point.x - this.stickOrigin.x
+    const dy = point.y - this.stickOrigin.y
     const max = 46
     const len = Math.hypot(dx, dy) || 1
     const scale = Math.min(1, max / len)

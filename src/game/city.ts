@@ -117,8 +117,10 @@ export class City {
   private pedestrians: Pedestrian[] = []
   private signalLamps: CityLamp[] = []
   private signalTime = 0
+  private mobile: boolean
 
-  constructor(scene: THREE.Scene, world: CANNON.World) {
+  constructor(scene: THREE.Scene, world: CANNON.World, mobile = false) {
+    this.mobile = mobile
     this.addHeightfield(world)
     this.buildSurroundings()
     this.buildCityModel(world)
@@ -177,9 +179,11 @@ export class City {
     }
     for (const worker of this.workers) {
       const mixer = worker.userData.mixer as THREE.AnimationMixer | undefined
-      mixer?.update(dt)
+      if (!mixer) continue
+      if (this.mobile && taxi && Math.hypot(worker.position.x - taxi.x, worker.position.z - taxi.z) > 56) continue
+      mixer.update(dt)
     }
-    this.updatePedestrians(dt)
+    this.updatePedestrians(dt, taxi)
   }
 
   private addHeightfield(world: CANNON.World): void {
@@ -698,12 +702,19 @@ export class City {
   private buildPedestrians(): void {
     const lanes = this.sidewalkLanes()
     if (!lanes.length) return
-    const crowd: { path: string; count: number }[] = [
-      { path: '/models/pedestrians/nathan_animated_003_-_walking_3d_man.glb', count: 8 },
-      { path: '/models/real/casual-walker.glb', count: 6 },
-      { path: '/models/real/dog-walker.glb', count: 4 },
-      { path: '/models/real/hiker.glb', count: 4 },
-    ]
+    const crowd: { path: string; count: number }[] = this.mobile
+      ? [
+          { path: '/models/pedestrians/nathan_animated_003_-_walking_3d_man.glb', count: 4 },
+          { path: '/models/real/casual-walker.glb', count: 3 },
+          { path: '/models/real/dog-walker.glb', count: 2 },
+          { path: '/models/real/hiker.glb', count: 2 },
+        ]
+      : [
+          { path: '/models/pedestrians/nathan_animated_003_-_walking_3d_man.glb', count: 8 },
+          { path: '/models/real/casual-walker.glb', count: 6 },
+          { path: '/models/real/dog-walker.glb', count: 4 },
+          { path: '/models/real/hiker.glb', count: 4 },
+        ]
     const nearby = lanes.filter((lane) => {
       const mid = (lane.min + lane.max) / 2
       const x = lane.axis === 'x' ? mid : lane.fixed
@@ -763,7 +774,7 @@ export class City {
     return this.onSidewalk(x, z)
   }
 
-  private updatePedestrians(dt: number): void {
+  private updatePedestrians(dt: number, taxi?: TrafficBlocker): void {
     for (const person of this.pedestrians) {
       person.along += person.dir * person.speed * dt
       if (person.along > person.lane.max) {
@@ -775,7 +786,9 @@ export class City {
       }
       this.placePedestrian(person)
       const mixer = person.mesh.userData.mixer as THREE.AnimationMixer | undefined
-      mixer?.update(dt * (person.speed / 1.35))
+      if (!mixer) continue
+      if (this.mobile && taxi && Math.hypot(person.mesh.position.x - taxi.x, person.mesh.position.z - taxi.z) > 48) continue
+      mixer.update(dt * (person.speed / 1.35))
     }
   }
 
@@ -1071,6 +1084,7 @@ function optimizeStaticScene(root: THREE.Object3D): THREE.Group {
         const mesh = new THREE.Mesh(geo, bucket.material)
         mesh.castShadow = true
         mesh.receiveShadow = true
+        mesh.raycast = () => {}
         merged.add(mesh)
       }
       continue
@@ -1078,6 +1092,7 @@ function optimizeStaticScene(root: THREE.Object3D): THREE.Group {
     const mesh = new THREE.Mesh(geometry, bucket.material)
     mesh.castShadow = true
     mesh.receiveShadow = true
+    mesh.raycast = () => {}
     merged.add(mesh)
   }
   for (const mesh of leftovers) merged.add(mesh)

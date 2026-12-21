@@ -730,7 +730,7 @@ export function createSkyDome(): THREE.Group {
     const map = std.emissiveMap ?? std.map ?? null
     if (map) {
       map.colorSpace = THREE.SRGBColorSpace
-      map.anisotropy = 8
+      map.anisotropy = 1
     }
     obj.material = new THREE.MeshBasicMaterial({
       map,
