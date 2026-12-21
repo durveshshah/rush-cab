@@ -752,12 +752,23 @@ export function createSkyDome(): THREE.Group {
 export function createMapleForest(
   spots: [number, number][],
   heightAt: (x: number, z: number) => number,
+  simple = false,
 ): THREE.Group {
   const forest = new THREE.Group()
   forest.name = 'maple-forest'
-  if (!spots.length || !hasAsset(MAPLE_TREE)) return forest
-  if (!mapleBake) mapleBake = bakeMapleTree()
+  if (!spots.length) return forest
   const dummy = new THREE.Object3D()
+  if (simple) {
+    const trunk = new THREE.CylinderGeometry(0.18, 0.28, 2.5, 5)
+    trunk.translate(0, 1.25, 0)
+    const crown = new THREE.IcosahedronGeometry(1.7, 0)
+    crown.translate(0, 3.3, 0)
+    forest.add(placeMapleInstances(trunk, new THREE.MeshLambertMaterial({ color: 0x6a4a32 }), spots, heightAt, dummy, false))
+    forest.add(placeMapleInstances(crown, new THREE.MeshLambertMaterial({ color: 0x3f8a3a }), spots, heightAt, dummy, false))
+    return forest
+  }
+  if (!hasAsset(MAPLE_TREE)) return forest
+  if (!mapleBake) mapleBake = bakeMapleTree()
   if (mapleBake.bark) forest.add(placeMapleInstances(mapleBake.bark, mapleBake.barkMaterial, spots, heightAt, dummy, true))
   if (mapleBake.leaves) forest.add(placeMapleInstances(mapleBake.leaves, mapleBake.leafMaterial, spots, heightAt, dummy, false))
   return forest

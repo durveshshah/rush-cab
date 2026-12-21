@@ -679,7 +679,7 @@ export class City {
 
   private buildTrees(world: CANNON.World): void {
     const spots = this.treeSpots()
-    this.group.add(createMapleForest(spots, (x, z) => this.terrain.heightAt(x, z)))
+    this.group.add(createMapleForest(spots, (x, z) => this.terrain.heightAt(x, z), this.mobile))
     spots.forEach(([x, z]) => {
       const ground = this.terrain.heightAt(x, z)
       const radius = 0.46
@@ -704,7 +704,6 @@ export class City {
     if (!lanes.length) return
     const crowd: { path: string; count: number }[] = this.mobile
       ? [
-          { path: '/models/pedestrians/nathan_animated_003_-_walking_3d_man.glb', count: 4 },
           { path: '/models/real/casual-walker.glb', count: 3 },
           { path: '/models/real/dog-walker.glb', count: 2 },
           { path: '/models/real/hiker.glb', count: 2 },

@@ -8,7 +8,7 @@ import { FareSystem } from './fares'
 import { Input } from './input'
 import { loadSettings, saveSettings, TIME_LIMITS, type GameSettings } from './settings'
 import { createSkyDome } from './models'
-import { viewSize } from './orientation'
+import { isMobileDevice, isPortraitMobile, viewSize } from './orientation'
 import { Taxi } from './taxi'
 
 type Mode = 'menu' | 'settings' | 'playing' | 'over'
@@ -51,7 +51,7 @@ export class Game {
   private hudMinimap: HTMLCanvasElement | null = null
 
   constructor(root: HTMLElement) {
-    this.mobile = matchMedia('(pointer: coarse)').matches || window.innerWidth < 900
+    this.mobile = isMobileDevice()
     root.innerHTML = layoutHtml()
     this.hud = root.querySelector('#hud') as HTMLElement
     this.overlay = root.querySelector('#overlay') as HTMLElement
@@ -67,7 +67,7 @@ export class Game {
       canvas,
       antialias: !this.mobile,
       alpha: false,
-      powerPreference: this.mobile ? 'low-power' : 'high-performance',
+      powerPreference: 'high-performance',
       stencil: false,
     })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.mobile ? 1 : 2))
@@ -92,8 +92,13 @@ export class Game {
     this.sun.shadow.camera.bottom = -50
     this.scene.add(hemi, this.sun, this.sun.target)
     this.scene.fog = new THREE.Fog(0xb3a6b8, this.mobile ? 70 : 95, this.mobile ? 240 : 340)
-    this.sky = createSkyDome()
-    this.scene.add(this.sky)
+    if (this.mobile) {
+      this.sky = new THREE.Group()
+      this.scene.background = new THREE.Color(0x8fb7d6)
+    } else {
+      this.sky = createSkyDome()
+      this.scene.add(this.sky)
+    }
 
     if (!this.mobile) {
       new HDRLoader().load('/hdri/sky.hdr', (texture) => {
@@ -131,6 +136,7 @@ export class Game {
       new THREE.MeshBasicMaterial({ color: 0x3dff3a, transparent: true, opacity: 0.9 }),
     )
     this.scene.add(this.beacon, this.dropMarker)
+    if (this.mobile) prepareMobileScene(this.scene)
 
     window.addEventListener('resize', () => this.resize())
     window.addEventListener('orientationchange', () => this.resize())
@@ -220,6 +226,7 @@ export class Game {
   private loop = (): void => {
     requestAnimationFrame(this.loop)
     const dt = Math.min(this.clock.getDelta(), 0.033)
+    if (this.mobile && isPortraitMobile()) return
     this.input.update()
 
     if (this.mode === 'playing') {
@@ -509,6 +516,73 @@ export class Game {
     this.camera.updateProjectionMatrix()
     this.renderer.setSize(view.width, view.height, false)
   }
+}
+
+function prepareMobileScene(root: THREE.Object3D): void {
+  const converted = new Map<THREE.Material, THREE.Material>()
+  const capped = new Set<THREE.Texture>()
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return
+    obj.castShadow = false
+    obj.receiveShadow = false
+    const convert = (material: THREE.Material): THREE.Material => {
+      if (!(material instanceof THREE.MeshStandardMaterial) && !(material instanceof THREE.MeshPhysicalMaterial)) {
+        capMaterialTextures(material, capped)
+        return material
+      }
+      const cached = converted.get(material)
+      if (cached) return cached
+      capMaterialTextures(material, capped)
+      const lambert = new THREE.MeshLambertMaterial({
+        color: material.color,
+        map: material.map,
+        emissive: material.emissive,
+        emissiveIntensity: material.emissiveIntensity,
+        transparent: material.transparent,
+        opacity: material.opacity,
+        alphaTest: material.alphaTest,
+        side: material.side,
+        fog: material.fog,
+        depthWrite: material.depthWrite,
+      })
+      converted.set(material, lambert)
+      return lambert
+    }
+    obj.material = Array.isArray(obj.material) ? obj.material.map(convert) : convert(obj.material)
+  })
+}
+
+function capMaterialTextures(material: THREE.Material, capped: Set<THREE.Texture>): void {
+  const maps = [
+    (material as THREE.MeshStandardMaterial).map,
+    (material as THREE.MeshLambertMaterial).map,
+    (material as THREE.MeshBasicMaterial).map,
+  ]
+  for (const map of maps) {
+    if (!map || capped.has(map)) continue
+    capped.add(map)
+    capTexture(map, 512)
+  }
+}
+
+function capTexture(texture: THREE.Texture, maxSize: number): void {
+  const image = texture.image as { width?: number; height?: number } | undefined
+  if (!image?.width || !image.height) return
+  if (image.width <= maxSize && image.height <= maxSize) return
+  if (typeof CanvasRenderingContext2D === 'undefined') return
+  const scale = maxSize / Math.max(image.width, image.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(image.width * scale))
+  canvas.height = Math.max(1, Math.round(image.height * scale))
+  const context = canvas.getContext('2d')
+  if (!context) return
+  try {
+    context.drawImage(image as CanvasImageSource, 0, 0, canvas.width, canvas.height)
+  } catch {
+    return
+  }
+  texture.image = canvas
+  texture.needsUpdate = true
 }
 
 function cameraHitDistance(

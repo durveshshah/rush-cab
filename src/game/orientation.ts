@@ -1,29 +1,37 @@
-const FORCE_CLASS = 'force-landscape'
-
 export function isMobileDevice(): boolean {
-  return matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 900
+  return (
+    matchMedia('(pointer: coarse)').matches ||
+    matchMedia('(hover: none)').matches ||
+    navigator.maxTouchPoints > 0 ||
+    Math.min(window.innerWidth, window.innerHeight) < 900
+  )
 }
 
-export function isForcedLandscape(): boolean {
-  return document.documentElement.classList.contains(FORCE_CLASS)
+export function isPortraitMobile(): boolean {
+  return isMobileDevice() && window.innerHeight > window.innerWidth
 }
 
 export function viewSize(): { width: number; height: number } {
-  if (isForcedLandscape()) return { width: window.innerHeight, height: window.innerWidth }
   return { width: window.innerWidth, height: window.innerHeight }
 }
 
 export function gamePointer(clientX: number, clientY: number): { x: number; y: number } {
-  if (!isForcedLandscape()) return { x: clientX, y: clientY }
-  return { x: clientY, y: window.innerWidth - clientX }
+  return { x: clientX, y: clientY }
 }
 
-function portraitMobile(): boolean {
-  return isMobileDevice() && window.innerHeight > window.innerWidth
+function rotateGate(): HTMLElement {
+  let gate = document.querySelector('.rotate-gate') as HTMLElement | null
+  if (gate) return gate
+  gate = document.createElement('div')
+  gate.className = 'rotate-gate hidden'
+  gate.innerHTML = '<div><strong>Rotate your phone</strong><p>Rush Cab plays in landscape.</p></div>'
+  document.body.appendChild(gate)
+  return gate
 }
 
 export function syncMobileLandscape(): void {
-  document.documentElement.classList.toggle(FORCE_CLASS, portraitMobile())
+  if (!isMobileDevice()) return
+  rotateGate().classList.toggle('hidden', !isPortraitMobile())
 }
 
 async function lockLandscape(): Promise<void> {
@@ -41,7 +49,7 @@ async function enterLandscape(): Promise<void> {
   try {
     if (!document.fullscreenElement) await document.documentElement.requestFullscreen()
   } catch {
-    // Fullscreen can be blocked; CSS landscape still fills the screen.
+    // Fullscreen can be blocked; the rotate prompt still keeps the game in landscape.
   }
   await lockLandscape()
 }

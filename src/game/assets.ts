@@ -144,6 +144,6 @@ export function loadTexture(path: string, repeat = 1): THREE.Texture {
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
   tex.repeat.set(repeat, repeat)
-  tex.anisotropy = 8
+  tex.anisotropy = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 ? 1 : 8
   return tex
 }
