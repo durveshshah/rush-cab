@@ -7,6 +7,14 @@ export function isMobileDevice(): boolean {
   )
 }
 
+export function isMobileClient(): boolean {
+  const ua = navigator.userAgent
+  const mobileUa = /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua)
+  const iPadOs = navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua)
+  const touchPhone = matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches
+  return mobileUa || iPadOs || touchPhone
+}
+
 export function isPortraitMobile(): boolean {
   return isMobileDevice() && window.innerHeight > window.innerWidth
 }

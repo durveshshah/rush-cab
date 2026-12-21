@@ -73,6 +73,28 @@ audio[data-rush-audio] {
   font-weight: 700;
 }
 
+.mobile-error {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: #111;
+  color: #ffd400;
+  text-align: center;
+}
+
+.mobile-error strong {
+  display: block;
+  font-size: 28px;
+  letter-spacing: 0.04em;
+}
+
+.mobile-error p {
+  margin: 10px 0 0;
+  color: #ddd;
+  font-weight: 700;
+}
+
 #hud {
   position: fixed;
   inset: 0;
