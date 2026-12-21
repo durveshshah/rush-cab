@@ -239,7 +239,6 @@ export class Game {
       const event = this.fares.update(this.taxi.position, this.taxi.speed, dt)
       if (event === 'pickup') {
         this.audio.pickup()
-        this.timeLeft += 8
         this.flash('RIDER ON BOARD')
       } else if (event === 'dropoff') {
         this.audio.dropoff()
