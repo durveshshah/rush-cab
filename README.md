@@ -13,9 +13,9 @@ Three.js renders the City neighborhood with realistic vehicles. cannon-es drives
 - **Build tools:** Vite 8 for local dev and production builds
 - **Assets:** glTF/GLB models, HDRI lighting, and MP3 audio
 - **Audio:** browser HTML audio for menu music, driving music, engine, and sound effects
-- **Input:** keyboard and mouse on desktop, touch sticks and buttons on phones
+- **Input:** keyboard and mouse on desktop
 - **Settings:** saved in the browser with `localStorage`
-- **Mobile:** installable web app via a PWA manifest, playable in Safari on iOS and Chrome on Android
+- **Platform:** desktop browsers; Android and iOS are not supported
 
 ## Play
 
@@ -24,11 +24,10 @@ npm install
 npm run dev
 ```
 
-Open the local URL on desktop, or the **Network** URL on a phone connected to the same Wi-Fi.
+Open the local URL in a desktop browser.
 
 - Desktop: WASD / arrows. Hold S or Down to brake, then reverse
 - Camera: drag to look around, scroll to zoom, Q/E orbit, R/F tilt, C or double-click resets behind the cab
-- Phone: landscape, left stick to steer, drag the road view to move the camera, right buttons for gas and brake/reverse
 - City model "CCity Building Set 1" by Neberkenezer, CC-BY 4.0
 - Taxi model "Taxi 1" by solid3DDD, CC-BY 4.0
 - Road model "Street road" by saifurrehman, CC-BY 4.0
@@ -39,7 +38,7 @@ Open the local URL on desktop, or the **Network** URL on a phone connected to th
 - Open-source MP3 music and sound effects play when Settings has SOUND ON
 - Main menu Settings lets you pick the shift time limit and turn sound on or off
 
-The game is a mobile web app, so it runs in Safari on iOS and Chrome on Android. Add it to the home screen for a fullscreen app-like session.
+Rush Cab is a desktop game. It is not supported on Android or iOS.
 
 ## Build
 
