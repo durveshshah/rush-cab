@@ -46,11 +46,6 @@ async function lockLandscape(): Promise<void> {
 
 async function enterLandscape(): Promise<void> {
   if (!isMobileDevice()) return
-  try {
-    if (!document.fullscreenElement) await document.documentElement.requestFullscreen()
-  } catch {
-    // Fullscreen can be blocked; the rotate prompt still keeps the game in landscape.
-  }
   await lockLandscape()
 }
 

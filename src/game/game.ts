@@ -169,7 +169,8 @@ export class Game {
     this.taxi.setPassenger(null)
     this.city.resetTraffic()
     this.camPos.copy(this.taxi.position).add(new THREE.Vector3(-6.4, 3.2, 0))
-    this.fares.reset()
+    this.fares.restart()
+    if (this.mobile) prepareMobileScene(this.scene)
     this.overlay.classList.add('hidden')
     this.hud.classList.remove('hidden')
   }
@@ -244,6 +245,7 @@ export class Game {
         this.audio.dropoff()
         this.timeLeft += 16
         this.flash(`FARE $${this.fares.cash}`)
+        if (this.mobile) prepareMobileScene(this.scene)
       }
       this.syncPassengerSeat()
 
@@ -497,6 +499,7 @@ export class Game {
     const fare = this.fares.active
     const onboard = Boolean(fare && fare.boarding <= 0)
     this.taxi.setPassenger(onboard && fare ? fare.seed : null)
+    if (this.mobile && onboard) prepareMobileScene(this.taxi.mesh)
   }
 
   private gameOver(): void {

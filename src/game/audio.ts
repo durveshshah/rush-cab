@@ -46,7 +46,7 @@ export class GameAudio {
     }
     this.engine.el.volume = throttle ? 0.22 : 0.12
     this.engine.el.playbackRate = 0.78 + Math.min(speed, 55) * 0.012
-    this.playSafe(this.engine.el)
+    if (this.engine.el.paused) this.playSafe(this.engine.el)
   }
 
   pickup(): void {

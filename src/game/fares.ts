@@ -40,7 +40,27 @@ export class FareSystem {
     this.spawnWave()
   }
 
-  update(taxiPos: THREE.Vector3, speed: number, dt: number): 'pickup' | 'dropoff' | null {
+  restart(): void {
+    this.active = null
+    this.cash = 0
+    this.delivered = 0
+    this.combo = 0
+    if (!this.fares.length) {
+      this.spawnWave()
+      return
+    }
+    for (const fare of this.fares) {
+      fare.taken = false
+      fare.boarding = 0
+      fare.mesh.visible = true
+      fare.mesh.scale.setScalar(fare.mesh.userData.mixer ? 1 : 1.45)
+      fare.mesh.position.copy(fare.pickup.position)
+      fare.mesh.position.y = this.heightAt(fare.pickup.position.x, fare.pickup.position.z)
+      if (!fare.mesh.parent) this.scene.add(fare.mesh)
+    }
+  }
+
+  update(taxiPos: THREE.Vector3, speed: number, dt: number, animate = true): 'pickup' | 'dropoff' | null {
     for (const fare of this.fares) {
       if (fare.boarding > 0) {
         fare.boarding -= dt
@@ -56,7 +76,7 @@ export class FareSystem {
       const arm = fare.mesh.getObjectByName('waveArm') ?? fare.mesh.getObjectByName('arm-right')
       if (arm) arm.rotation.z = 0.9 + Math.sin(t * 8 + fare.pickup.position.z) * 0.45
       const mixer = fare.mesh.userData.mixer as THREE.AnimationMixer | undefined
-      mixer?.update(dt)
+      if (animate) mixer?.update(dt)
       const marker = fare.mesh.getObjectByName('marker')
       if (marker) marker.position.y = 2.15 + Math.sin(t * 4) * 0.08
       this.tintCustomer(fare, taxiPos)

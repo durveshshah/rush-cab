@@ -336,8 +336,15 @@ export function createPassenger(seed: number): THREE.Group {
     const idle = animations.find((clip) => clip.name === 'idle') ?? animations[0]
     if (idle) mixer.clipAction(idle).play()
     if (wave) mixer.clipAction(wave).play()
+    mixer.update(0)
     person.userData.mixer = mixer
     person.userData.seed = seed
+    person.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return
+      obj.castShadow = false
+      obj.receiveShadow = false
+      obj.frustumCulled = true
+    })
     addFareMarkers(person)
     return person
   }
